@@ -884,7 +884,7 @@ body{
     location.replace('/share.html?s='+m8[1]);
   }
 })();
-var APP_VERSION='2.11.21';
+var APP_VERSION='2.11.22';
 /* [v2.11.9] FIX N-02 «اپ باز نمی‌شود» سمت کلاینت در sw.js انجام شده (ناوبری cache-first +
    نجات شِل از مسیر پشتیبان). اینجا فقط: خط «مسیر اتصال» در پروفایل تا وضعیت فیلاور قابل دیدن باشد. */
 /* [v2.6.9] پشتیبانی: ایمیل رسمی تماس — در منو/پروفایل/مودال ورود/درباره و مودال اختلال گوگل استفاده می‌شود */
@@ -1927,7 +1927,7 @@ function renderEditForm(s){
       var realIdx=s.history.length-1-idx;
       histHtml+='<div class="hist-item">'
         +'<div class="hist-item-main">'
-        +(h.photo?'<img src="'+h.photo+'" class="hist-thumb" onclick="viewPhoto(\''+h.photo+'\')">':'')
+        +(isPhotoData(h.photo)?'<img src="'+h.photo+'" class="hist-thumb" onclick="viewPhoto(\''+h.photo+'\')">':'')
         +'<span>'+toFa(h.date)+(h.odometer!=null?' — '+faNum(h.odometer)+' کیلومتر':'')+(h.cost?' — '+faNum(h.cost)+' تومان':'')+'</span>'
         +'</div>'
         +'<span class="hist-actions"><span class="edit" onclick="editHistEntry(\''+s.id+'\','+realIdx+')">ویرایش</span><span class="del" onclick="deleteHistEntry(\''+s.id+'\','+realIdx+')">حذف</span></span>'
@@ -2086,7 +2086,7 @@ function editHistEntry(serviceId, idx){
     +'</div></div>'
     +'<div class="field"><label>کیلومتر</label><input type="text" inputmode="numeric" id="ehOdo" value="'+(h.odometer!=null?h.odometer:'')+'"></div>'
     +'<div class="field"><label>هزینه (تومان) — اختیاری</label><input type="text" inputmode="numeric" id="ehCost" value="'+(h.cost||'')+'"></div>'
-    +(h.photo
+    +(isPhotoData(h.photo)
       ? '<div class="field"><label>سند بارگذاری‌شده (عکس فاکتور)</label><img src="'+h.photo+'" class="hist-thumb" style="cursor:default"><div class="modal-actions" style="margin-top:6px"><button type="button" class="btn ghost" onclick="deleteHistDoc(\''+serviceId+'\','+idx+')">حذف سند</button></div><p class="sub" style="margin-top:-4px">حذف سند فقط عکس را پاک می‌کند؛ رکورد (تاریخ/کیلومتر/هزینه) می‌ماند.</p></div>'
       : '<div class="field"><label>عکس فاکتور/سند — اختیاری</label><input type="file" accept="image/*" id="ehPhoto"><div id="ehPhotoPreview"></div></div>')
     +'<div class="modal-actions"><button class="btn primary" onclick="saveHistEdit(\''+serviceId+'\','+idx+')">ذخیره</button><button class="btn ghost" onclick="renderEditForm(activeCar().services.find(function(x){return x.id===\''+serviceId+'\';}))">انصراف</button></div>'
@@ -2719,12 +2719,15 @@ function saveChunkSize(v){ try{ localStorage.setItem('carlog:chunkSize', String(
    روی دو اورجینِ «یک ورکر» می‌روند → بودجهٔ آپلود بین دو اتصال/مسیر تقسیم می‌شود و اگر یک مسیر
    وسط کار افتاد، مسیر دیگر ادامه می‌دهد (همان ورکر، همان D1، همان داده). */
 function apiVerAliveBases(){
+  /* [v2.11.22] باگ: پروب version.json از اورجینِ دیگر به‌خاطر نبودِ هدر CORS روی فایل‌های استاتیکِ ورکر
+     همیشه شکست می‌خورد ← فقط یک مسیر «زنده» دیده می‌شد و تناوب بخش‌ها (2.11.20) هرگز فعال نمی‌شد.
+     حالا مسیری که پروبِ ناموفقِ «اخیر» ندارد زنده فرض می‌شود (هر دو یک ورکرند و apiFetch خودش فیلاور دارد). */
   var c=apiVerCacheRead(), out=[];
   [API_BASE, API_FALLBACK_BASE].forEach(function(b){
     var e=c[b];
-    if(e && e.v && (Date.now()-(e.at||0))<600000) out.push(b);
+    if(!e || !e.dead || (Date.now()-(e.at||0))>=600000) out.push(b);
   });
-  return out;
+  return out.length?out:[API_BASE, API_FALLBACK_BASE];
 }
 function partBase(idx, attempt){
   var alive=apiVerAliveBases();
@@ -2753,7 +2756,13 @@ function apiVerSupportsBlob(){
     var e=c[b];
     if(e && e.v && (Date.now()-(e.at||0))<600000 && cmpVer(e.v,'2.11.14')>=0) okB.push(1);
   });
-  return okB.length>=1; /* [v2.11.18] هر دو مسیر یک ورکرند؛ افتادن یک مسیر نباید مسیر قدیمی/سنگین را فعال کند */
+  if(okB.length>=1) return true; /* [v2.11.18] هر دو مسیر یک ورکرند؛ افتادن یک مسیر نباید مسیر قدیمی/سنگین را فعال کند */
+  /* [v2.11.22] باگ: روی شِل گیتهاب هیچ پروبی (به‌خاطر CORS) موفق نمی‌شد ← همیشه مسیر قدیمی = یک POSTِ
+     بزرگِ تک‌تکه که روی شبکهٔ ایران قطع می‌شود. ورکرِ زنده 2.11.14+ است؛ فقط اگر پروبی صریحاً نسخهٔ
+     قدیمی دیده باشد، مسیر قدیمی استفاده می‌شود. */
+  var old=false;
+  [API_BASE, API_FALLBACK_BASE].forEach(function(b){ var e=c[b]; if(e && e.v && cmpVer(e.v,'2.11.14')<0) old=true; });
+  return !old;
 }
 function apiVerProbe(base){
   try{
@@ -2764,7 +2773,9 @@ function apiVerProbe(base){
       var m=apiVerCacheRead();
       m[base]={v:String((v&&v.version)||''), at:Date.now()};
       try{ localStorage.setItem('carlog:apiVer', JSON.stringify(m)); }catch(e1){}
-    })['catch'](function(){});
+    })['catch'](function(){
+      /* [v2.11.22] خطای CORS را «مرده» حساب نکن — فقط تایم‌اوت/شبکه؛ چون از اینجا قابل تشخیص نیستند، هیچ ثبت نمی‌شود */
+    });
   }catch(e0){}
 }
 function gzipStr(str){
@@ -2774,7 +2785,167 @@ function gzipStr(str){
     return new Response(stream).arrayBuffer().then(function(buf){ return new Uint8Array(buf); })['catch'](function(){ return null; });
   }catch(e){ return Promise.resolve(null); }
 }
+/* ================= [v2.11.22] عکس‌های جدا از دادهٔ همگام‌سازی =================
+   ریشهٔ «چند ماه همگام‌سازی نمی‌شود»: عکس فاکتورها (base64) داخل STATE بودند و با هر تغییر کل داده
+   (همهٔ عکس‌ها) دوباره ارسال می‌شد؛ با رشد عکس‌ها داده از سقف ۲MB ردیف D1 رد شد (خطای 500 دائمی)
+   و آپلود چندصد کیلوبایتی هم روی شبکهٔ ایران قطع می‌شد. حالا:
+   • روی سرور به‌جای عکس فقط «ref:<شناسه>» ذخیره می‌شود؛ شناسه = هشِ محتوای عکس.
+   • هر عکس فقط یک‌بار و در تکه‌های کوچک (/api/photo-chunk) آپلود می‌شود؛ عکسِ قبلاً آپلودشده دوباره نمی‌رود.
+   • روی دستگاه، عکس‌ها مثل قبل داخل STATE می‌مانند (آفلاین کار می‌کند)؛ دستگاه دیگر عکس را با /api/photo می‌گیرد.
+   • اگر ورکر قدیمی باشد (photo-have = 404)، همان رفتار قبلی (عکس داخل داده) حفظ می‌شود. */
+var PHOTO_REF='ref:';
+var PHOTO_HASH_CACHE={}, PHOTO_HASH_CACHE_N=0;
+function photoHash(str){
+  if(PHOTO_HASH_CACHE.hasOwnProperty(str)) return PHOTO_HASH_CACHE[str];
+  function cy(s2, seed){
+    var h1=0xdeadbeef^seed, h2=0x41c6ce57^seed;
+    for(var i=0,ch;i<s2.length;i++){ ch=s2.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+    return ('00000000'+(h2>>>0).toString(16)).slice(-8)+('00000000'+(h1>>>0).toString(16)).slice(-8);
+  }
+  var id=cy(str,1)+cy(str,7);
+  if(PHOTO_HASH_CACHE_N>400){ PHOTO_HASH_CACHE={}; PHOTO_HASH_CACHE_N=0; }
+  PHOTO_HASH_CACHE[str]=id; PHOTO_HASH_CACHE_N++;
+  return id;
+}
+function isPhotoData(p){ return typeof p==='string' && p.indexOf('data:')===0; }
+function isPhotoRef(p){ return typeof p==='string' && p.indexOf(PHOTO_REF)===0; }
+function photoKeyOf(p){ if(isPhotoRef(p)) return p.slice(PHOTO_REF.length); if(isPhotoData(p)) return photoHash(p); return p; }
+function forEachHist(state, fn){
+  try{ (state&&state.cars||[]).forEach(function(c){ (c&&c.services||[]).forEach(function(sv){ (sv&&sv.history||[]).forEach(function(h){ if(h) fn(h); }); }); }); }catch(e){}
+}
+function slimStateForPush(state){
+  var photos={};
+  var str=JSON.stringify(state, function(k,v){
+    if(k==='photo' && isPhotoData(v)){ var id=photoHash(v); photos[id]=v; return PHOTO_REF+id; }
+    return v;
+  });
+  return {state: JSON.parse(str), photos: photos};
+}
+function photosUpKey(){ var em=''; try{ em=getAuthEmail()||''; }catch(e){} return 'carlog:photosUp:'+em; }
+function photosUpRead(){ try{ return JSON.parse(localStorage.getItem(photosUpKey())||'{}')||{}; }catch(e){ return {}; } }
+function photosUpMark(id){ var m=photosUpRead(); m[id]=1; try{ localStorage.setItem(photosUpKey(), JSON.stringify(m)); }catch(e){} }
+function dataUrlToBytes(d){
+  var m=/^data:image\/([a-z0-9+.\-]+);base64,(.*)$/i.exec(d||'');
+  if(!m) return null;
+  var bin=atob(m[2]), u=new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  var t=m[1].toLowerCase(); if(t==='jpg') t='jpeg';
+  return {bytes:u, t:t};
+}
+function uploadPhoto(id, dataUrl){
+  var b=null; try{ b=dataUrlToBytes(dataUrl); }catch(e){ b=null; }
+  if(!b) return Promise.resolve(false);
+  var size=getChunkSize();
+  var n=Math.max(1, Math.ceil(b.bytes.length/size));
+  if(n>256){ size=Math.ceil(b.bytes.length/256); n=Math.ceil(b.bytes.length/size); }
+  function sendPart(idx, attempt){
+    var part=b.bytes.subarray(idx*size, Math.min(b.bytes.length,(idx+1)*size));
+    var vb=partBase(idx, attempt);
+    return apiFetch('/api/photo-chunk?id='+id+'&i='+idx+'&n='+n+'&t='+encodeURIComponent(b.t),
+      {method:'POST', timeoutMs:30000, preferBase:(vb===API_FALLBACK_BASE?'fallback':'primary'), raw:true, body:part})
+      .then(function(res){ if(!res.ok) throw new Error('HTTP_'+res.status); return true; })
+      ['catch'](function(err){
+        var m=(err&&err.message)?String(err.message):'';
+        if(attempt<2 && rotatableErr(m)) return sendPart(idx, attempt+1);
+        throw err;
+      });
+  }
+  var idx=0;
+  function step(){ if(idx>=n) return Promise.resolve(true); var c=idx++; return sendPart(c,0).then(step); }
+  return step();
+}
+/* خروجی: {pending: تعداد عکس‌های هنوز آپلودنشده, unsupported: ورکر قدیمی} */
+function uploadMissingPhotos(photos){
+  var ids=Object.keys(photos||{});
+  if(!ids.length) return Promise.resolve({pending:0});
+  var up=photosUpRead();
+  var unknown=ids.filter(function(x){ return !up[x]; });
+  if(!unknown.length) return Promise.resolve({pending:0});
+  return apiFetch('/api/photo-have', {method:'POST', body:JSON.stringify({ids:unknown}), timeoutMs:20000}).then(function(res){
+    if(res.status===404) return {pending:0, unsupported:true};
+    if(res.status===401) return {pending:0, auth:true};
+    if(!res.ok) return {pending:unknown.length};
+    var have={};
+    ((res.data&&res.data.have)||[]).forEach(function(x){ have[x]=1; photosUpMark(x); });
+    var todo=unknown.filter(function(x){ return !have[x]; });
+    var i=0;
+    function next(){
+      if(i>=todo.length) return {pending:0};
+      var id=todo[i++];
+      try{ syncChip('busy','ارسال عکس '+toFa(i)+' از '+toFa(todo.length)+'…'); }catch(eC){}
+      return uploadPhoto(id, photos[id]).then(function(ok){
+        if(ok){ photosUpMark(id); return next(); }
+        return next(); /* عکس ناخوانا — رد شو */
+      }, function(){
+        /* قطع شبکه: بقیه را برای تلاش بعدی نگه دار (اتلاف ترافیک ممنوع) */
+        return {pending: todo.length-i+1};
+      });
+    }
+    return next();
+  }, function(){ return {pending:unknown.length}; });
+}
+function hydratePhotoRefs(state){
+  var m={};
+  forEachHist(STATE, function(h){ if(isPhotoData(h.photo)) m[photoHash(h.photo)]=h.photo; });
+  forEachHist(state, function(h){ if(isPhotoRef(h.photo)){ var d=m[h.photo.slice(PHOTO_REF.length)]; if(d) h.photo=d; } });
+}
+function fetchPhotoDataUrl(id){
+  var token=getAuthToken();
+  var first=apiFailoverPreferFallback()?API_FALLBACK_BASE:API_BASE;
+  function one(b){
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var tm=setTimeout(function(){ try{ if(ctrl) ctrl.abort(); }catch(e){} }, 30000);
+    return fetch(b+'/api/photo?id='+id, {headers:{'Authorization':'Bearer '+token}, cache:'no-store', signal:ctrl?ctrl.signal:undefined})
+      .then(function(r){ clearTimeout(tm); if(!r.ok) return null; return r.blob(); })
+      .then(function(blob){
+        if(!blob) return null;
+        return new Promise(function(res){ var fr=new FileReader(); fr.onload=function(){ res(fr.result); }; fr.onerror=function(){ res(null); }; fr.readAsDataURL(blob); });
+      });
+  }
+  return one(first)['catch'](function(){ return one(first===API_BASE?API_FALLBACK_BASE:API_BASE); });
+}
+var PHOTO_RESOLVING=false;
+function resolvePhotoRefs(){
+  if(PHOTO_RESOLVING || typeof fetch==='undefined' || !getAuthToken()) return;
+  var refs={};
+  forEachHist(STATE, function(h){ if(isPhotoRef(h.photo)) refs[h.photo.slice(PHOTO_REF.length)]=1; });
+  var ids=Object.keys(refs);
+  if(!ids.length) return;
+  PHOTO_RESOLVING=true;
+  var i=0, got=0;
+  function next(){
+    if(i>=ids.length) return Promise.resolve();
+    var id=ids[i++];
+    return fetchPhotoDataUrl(id).then(function(d){
+      if(d && isPhotoData(d)){ got++; forEachHist(STATE, function(h){ if(h.photo===PHOTO_REF+id) h.photo=d; }); }
+    }, function(){}).then(next);
+  }
+  next().then(function(){
+    PHOTO_RESOLVING=false;
+    if(got){
+      /* عکس از سرور آمد — تغییر کاربر نیست؛ lastModified دست نمی‌خورد و پوشی ساخته نمی‌شود */
+      try{ localStorage.setItem(STORE_KEY, JSON.stringify(STATE)); }catch(e){}
+      try{ renderApp(); }catch(e2){}
+    }
+  });
+}
+/* ================= پایان عکس‌های جدا ================= */
 function doPushSend(pushBody){
+  var slim=null;
+  try{ slim=slimStateForPush(pushBody.data); }catch(e){ slim=null; }
+  if(!slim) return doPushSendRaw(pushBody);
+  return uploadMissingPhotos(slim.photos).then(function(r){
+    var body=pushBody;
+    if(!r.unsupported){ body={}; for(var k in pushBody){ body[k]=pushBody[k]; } body.data=slim.state; }
+    return doPushSendRaw(body).then(function(res){
+      try{ if(res && !r.unsupported && r.pending>0) res.photosPending=true; }catch(e){}
+      return res;
+    });
+  });
+}
+function doPushSendRaw(pushBody){
   var jsonStr=JSON.stringify(pushBody);
   var bothBlobs=apiVerSupportsBlob();
   function legacy(){ return apiFetch('/api/data', {method:'POST', body: jsonStr, timeoutMs:60000, preferBase:pushOkBase()}); }
@@ -2805,6 +2976,8 @@ function doPushSend(pushBody){
       : chunkedWithBackoff(cs);
     /* مسیر قدیمی فقط برای دادهٔ کوچک (ورکر قدیمی/CORS)؛ برای دادهٔ بزرگ بی‌فایده و کند است */
     return p['catch'](function(err){
+      /* [v2.11.22] 401 در مسیر چندبخشی قبلاً «خطای سرور» ثبت می‌شد و چیپ قرمز بی‌پایان می‌ماند */
+      if(err && err.message==='HTTP_401') return {ok:false, status:401, data:{}};
       if(jsonStr.length<=20000 && !(err && err.message==='TIMEOUT')) return legacy();
       throw err;
     });
@@ -2862,7 +3035,25 @@ function doPushChunked(gz, pushBody, size){
 }
 /* ================= پایان موتور پوش مقاوم ================= */
 
+/* [v2.11.22] قفل تک‌پرواز: قبلاً هر ویرایش (۸۰۰ms بعد) یا تلاش مجدد خودکار، وسطِ یک آپلودِ چندبخشیِ
+   در حال اجرا، آپلودِ کاملِ دومی با uid دیگر شروع می‌کرد ← دو برابر ترافیک روی همان اتصالِ ضعیف و
+   شکستِ هر دو. حالا اگر پوشی در جریان است، فقط «دوباره بفرست» علامت می‌خورد و بعد از اتمام اجرا می‌شود. */
+var PUSH_INFLIGHT=null, PUSH_AGAIN=null;
 function doCloudPush(allowEmpty, showOk){
+  if(PUSH_INFLIGHT){
+    PUSH_AGAIN={allowEmpty:!!(allowEmpty||(PUSH_AGAIN&&PUSH_AGAIN.allowEmpty)), showOk:!!(showOk||(PUSH_AGAIN&&PUSH_AGAIN.showOk))};
+    return PUSH_INFLIGHT;
+  }
+  var pr=doCloudPushInner(allowEmpty, showOk);
+  PUSH_INFLIGHT=pr;
+  return pr.then(function(ok){
+    PUSH_INFLIGHT=null;
+    var again=PUSH_AGAIN; PUSH_AGAIN=null;
+    if(again){ if(ok){ return doCloudPush(again.allowEmpty, again.showOk); } }
+    return ok;
+  }, function(){ PUSH_INFLIGHT=null; PUSH_AGAIN=null; return false; });
+}
+function doCloudPushInner(allowEmpty, showOk){
   if(typeof fetch==='undefined' || !getAuthToken()) return Promise.resolve(false);
   /* [S-07 fix v2.6.7] هیچ پوشِ خودکاری حالتِ خالی را نمی‌فرستد — پوشِ حالتِ خالی همان پاک‌کردنِ سرور است.
      فقط مسیرهای صریح (انتخابِ آگاهانهٔ کاربر در مودال تعارض) با allowEmpty=true مجازند. */
@@ -2912,6 +3103,8 @@ function doCloudPush(allowEmpty, showOk){
       pushOkRecord(res.via); /* [v2.11.16] این پایه پوشِ سنگین را کامل کرد */
       PENDING_OUTBOX=false;
       try{ clearTimeout(OUTBOX_RETRY_TIMER); }catch(e1){}
+      /* [v2.11.22] داده رفت ولی بعضی عکس‌ها مانده‌اند → تلاش مجدد خودکار و بی‌صدا */
+      if(res.photosPending){ PENDING_OUTBOX=true; armOutboxRetry(); }
       /* [v2.11.7] موفقیت = ریستِ کامل سیاست آرام */
       clearBusyChip();
       try{ clearTimeout(SYNC_ERR_HIDE_TIMER); }catch(e2){}
@@ -2939,7 +3132,7 @@ function flushSyncOnHide(){
   if(!(STATE && STATE.cars && STATE.cars.length)) return; /* [S-07 fix v2.6.7] بیکانِ حالتِ خالی هنگام بستنِ صفحه = پاک‌کردنِ سرور — ممنوع */
   clearTimeout(SYNC_TIMER);
   try{
-    var payload=JSON.stringify({token:getAuthToken(), data: STATE});
+    var payload=JSON.stringify({token:getAuthToken(), data: slimStateForPush(STATE).state}); /* [v2.11.22] بدون عکس — بیکون سقف ۶۴KB دارد */
     var blob=new Blob([payload], {type:'application/json'});
     navigator.sendBeacon(API_BASE+'/api/data-beacon', blob); /* [v2.11.20] URL مطلق — روی شِل گیتهاب مسیر نسبی به خود گیتهاب می‌رفت (404) */
   }catch(e){}
@@ -3122,7 +3315,9 @@ function stableValue(v, skip){
 function statesEquivalent(a, b){
   try{
     if(!a || !b) return false;
-    var na=stableValue(a, /notified/), nb=stableValue(b, /notified/);
+    /* [v2.11.22] عکسِ داخل‌داده و «ref:» همان عکس یکی حساب می‌شوند */
+    function pn(st){ return JSON.parse(JSON.stringify(st, function(k,v){ return (k==='photo' && typeof v==='string')?photoKeyOf(v):v; })); }
+    var na=stableValue(pn(a), /notified/), nb=stableValue(pn(b), /notified/);
     return JSON.stringify(na)===JSON.stringify(nb);
   }catch(e){ return false; }
 }
@@ -3149,6 +3344,8 @@ function applyCloudState(cloudState, cloudModified){
       return false;
     }
   }catch(e){}
+  /* [v2.11.22] ref:های عکس که روی همین دستگاه موجودند، همین‌جا جایگزین می‌شوند */
+  try{ hydratePhotoRefs(cloudState); }catch(eH){}
   /* جایگذاری نسخهٔ سرور روی STATE فعلی + ثبت مُهر و lastModified */
   STATE=cloudState;
   STATE.cars.forEach(function(c){ if(!c.notified) c.notified={}; if(!c.mileageLog) c.mileageLog=[]; if(c.currentOdo==null) c.currentOdo=0; });
@@ -3163,6 +3360,7 @@ function applyCloudState(cloudState, cloudModified){
   setAccountStamp(getAuthEmail());
   setLastSyncAt();
   renderApp();
+  try{ setTimeout(resolvePhotoRefs, 300); }catch(eR){} /* [v2.11.22] بقیهٔ عکس‌ها از سرور */
   return true;
 }
 /* [S-07 fix v2.6.7] تلورانس اختلاف ساعت کلاینت/سرور:
@@ -3176,6 +3374,7 @@ function initCloudSync(){
   if(typeof fetch==='undefined') return;
   var token=getAuthToken();
   if(!token) return;
+  try{ setTimeout(resolvePhotoRefs, 3000); }catch(eR){} /* [v2.11.22] */
   apiFetch('/api/data', {method:'GET'}).then(function(res){
     if(!res.ok){
       if(res.status===401) clearAuth();

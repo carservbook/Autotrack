@@ -1,3 +1,4 @@
+/* [v2.11.22] CACHE_NAME → gh14 + version.json و درخواست‌های query‌دار دیگر کش نمی‌شوند (رفع انباشت کش). */
 /* [v2.11.21] تغییر نسبت به gh12: فقط CACHE_NAME → gh13 — رساندن index.html جدید
    (حذف امن: تایید درون‌برنامه‌ای + نوار برگردان + چیپ همگام‌سازی فقط در پروفایل).
    هیچ منطق کش/API در SW عوض نشده. */
@@ -115,7 +116,7 @@
    - خروج امن + سپر تعویض حساب (پچ L-02 — در index.html)
    - تعارض همگام‌سازی + «آخرین همگام‌سازی موفق» (S-03/S-04 — در index.html)
    ============================================================ */
-var CACHE_NAME = 'car-service-cache-gh13';
+var CACHE_NAME = 'car-service-cache-gh14';
 var STATIC_ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './Vazirmatn-var.woff2', './icon-180.png', './icon-192-maskable.png', './icon-512-maskable.png'];
 var RETRY_TIMEOUT_MS = 8000;
 var NAV_TIMEOUT_MS = 2500;
@@ -244,6 +245,13 @@ self.addEventListener('fetch', function(event){
   /* cross-origin را دخالت نده (الان دیگر هیچ دارایی cross-origin‌ای نداریم؛
      این قاعده به‌عنوان محافظ برای آینده می‌ماند) — HTTP cache خود مرورگر کافی است */
   if(url.origin !== self.location.origin){
+    return;
+  }
+
+  /* [v2.11.22] باگ: هر پروب/چکِ آپدیت (version.json?_t=...) با URL یکتا در کش ذخیره می‌شد و هیچ‌وقت
+     پاک نمی‌شد ← ماه‌ها انباشت ورودی در Cache Storage. version.json و هر درخواستِ دارای query
+     (غیر ناوبری) حالا مستقیم از شبکه می‌رود و کش نمی‌شود. */
+  if(url.pathname.slice(-13) === '/version.json' || (url.search && req.mode !== 'navigate')){
     return;
   }
 
